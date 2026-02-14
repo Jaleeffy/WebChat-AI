@@ -1,0 +1,36 @@
+# 开发工具
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 临时文件
+*.log
+*.tmp
+*.bak
+
+# Node modules (如果将来使用)
+node_modules/
+package-lock.json
+
+# 构建输出
+dist/
+build/
+
+# 测试文件
+test/
+*.test.js
+
+# 私密信息
+.env
+secrets.json
+
+# 工作流文件
+.spec-workflow/
+.magi/
