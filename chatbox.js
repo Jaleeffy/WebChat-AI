@@ -166,6 +166,24 @@
   historyBtn.addEventListener('mouseenter', () => historyBtn.style.background = 'rgba(255,255,255,0.2)');
   historyBtn.addEventListener('mouseleave', () => historyBtn.style.background = 'none');
   
+  // 复制对话按钮
+  const copyBtn = document.createElement('button');
+  copyBtn.id = 'copyBtn';
+  copyBtn.textContent = '📋';
+  copyBtn.title = '复制对话为 Markdown';
+  Object.assign(copyBtn.style, {
+    background: 'none',
+    border: 'none',
+    color: '#fff',
+    cursor: 'pointer',
+    fontSize: '16px',
+    padding: '6px 12px',
+    borderRadius: '4px',
+    transition: 'background 0.2s'
+  });
+  copyBtn.addEventListener('mouseenter', () => copyBtn.style.background = 'rgba(255,255,255,0.2)');
+  copyBtn.addEventListener('mouseleave', () => copyBtn.style.background = 'none');
+  
   // 关闭按钮
   const closeBtn = document.createElement('button');
   closeBtn.id = 'closeBtn';
@@ -188,6 +206,7 @@
   btnGroup.appendChild(expandBtn);
   btnGroup.appendChild(themeBtn);
   btnGroup.appendChild(settingsBtn);
+  btnGroup.appendChild(copyBtn);
   btnGroup.appendChild(historyBtn);
   btnGroup.appendChild(closeBtn);
   header.appendChild(title);
@@ -238,23 +257,23 @@
       chrome.storage.sync.get(['ai_cfg'], (result) => {
         const cfg = result.ai_cfg || {};
         const defaultConfig = window.WebChatConfig ? window.WebChatConfig.DEFAULT_CONFIG : {
-          model: 'gpt-oss-120b',
-          apiKey: 'sk-2UQl2i0ct1Rs8pqYVOYokZZ1UeSkHfgopyXfmpVhePHOYU7n',
-          apiEndpoint: 'https://fanyi.963312.xyz/v1/chat/completions',
-          enableStream: true,
+          model: 'openai/gpt-oss-120b',
+          apiKey: 'sk-GfPVMZ42myQmeQIN1T5KaA1FbRb5HrDqhcDzRizEiL7U1RUo',
+          apiEndpoint: 'https://api.agentify.top/v1/chat/completions',
           summaryPrompt: '你是一个专业的内容分析助手。根据页面内容进行总结，请使用 markdown 格式返回回答，没有字数限制，但要求文字精炼、简洁准确，语言要求返回简体中文，并且进行中英文混排优化。可以通过编号列表（1. 2. 3.）列出核心要点。注意不要输出标题，例如：核心要点总结、帖子总结等，直接输出文本段落。',
           chatPrompt: '你是一个智能页面助手。当前页面内容摘要：{summary}\n\n请基于页面内容回答用户的问题，回答要准确、简洁、友好。',
-          opacity: 100
+          opacity: 100,
+          summaryTemplate: 'default'
         };
         
         resolve({
           model: cfg.model || defaultConfig.model,
           apiKey: cfg.apiKey || defaultConfig.apiKey,
           apiEndpoint: cfg.apiEndpoint || defaultConfig.apiEndpoint,
-          enableStream: typeof cfg.enableStream === 'boolean' ? cfg.enableStream : defaultConfig.enableStream,
           summaryPrompt: cfg.summaryPrompt || defaultConfig.summaryPrompt,
           chatPrompt: cfg.chatPrompt || defaultConfig.chatPrompt,
-          opacity: cfg.opacity || defaultConfig.opacity
+          opacity: cfg.opacity || defaultConfig.opacity,
+          summaryTemplate: cfg.summaryTemplate || defaultConfig.summaryTemplate
         });
       });
     });
@@ -1039,8 +1058,77 @@
             modal.remove();
           });
 
+          // 复制为 Markdown 按钮
+          const copyMdBtn = document.createElement('button');
+          copyMdBtn.textContent = '📋 复制 Markdown';
+          copyMdBtn.style.cssText = `
+            flex:1;
+            padding:8px 16px;
+            background:#f8f9fa;
+            border:1px solid #e0e0e0;
+            border-radius:6px;
+            cursor:pointer;
+            font-size:13px;
+            font-weight:600;
+            color:#333;
+            transition:all 0.2s;
+          `;
+          copyMdBtn.addEventListener('mouseenter', () => {
+            copyMdBtn.style.background = '#fff5f5';
+            copyMdBtn.style.borderColor = '#ff5e62';
+          });
+          copyMdBtn.addEventListener('mouseleave', () => {
+            copyMdBtn.style.background = '#f8f9fa';
+            copyMdBtn.style.borderColor = '#e0e0e0';
+          });
+          copyMdBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            
+            // 生成 Markdown 格式的对话内容
+            let markdown = `# ${item.title}\n\n`;
+            markdown += `> 时间：${new Date(item.timestamp).toLocaleString()}\n`;
+            markdown += `> 来源：${item.url}\n\n`;
+            markdown += `---\n\n`;
+            
+            item.messages.forEach((m, idx) => {
+              if (m.role === 'user') {
+                markdown += `## 👤 用户\n\n${m.content}\n\n`;
+              } else {
+                markdown += `## 🤖 AI 助手\n\n${m.content}\n\n`;
+              }
+              
+              if (idx < item.messages.length - 1) {
+                markdown += `---\n\n`;
+              }
+            });
+            
+            // 复制到剪贴板
+            try {
+              await navigator.clipboard.writeText(markdown);
+              const originalText = copyMdBtn.textContent;
+              copyMdBtn.textContent = '✅ 已复制';
+              copyMdBtn.style.background = '#d4edda';
+              copyMdBtn.style.borderColor = '#c3e6cb';
+              copyMdBtn.style.color = '#155724';
+              
+              setTimeout(() => {
+                copyMdBtn.textContent = originalText;
+                copyMdBtn.style.background = '#f8f9fa';
+                copyMdBtn.style.borderColor = '#e0e0e0';
+                copyMdBtn.style.color = '#333';
+              }, 2000);
+            } catch (err) {
+              console.error('复制失败:', err);
+              copyMdBtn.textContent = '❌ 复制失败';
+              setTimeout(() => {
+                copyMdBtn.textContent = '📋 复制 Markdown';
+              }, 2000);
+            }
+          });
+
           btnGroup.appendChild(expandBtn);
           btnGroup.appendChild(loadBtn);
+          btnGroup.appendChild(copyMdBtn);
           itemDiv.appendChild(btnGroup);
 
           // 悬停效果
@@ -1255,13 +1343,37 @@
         </div>
       </div>
 
-      <div style="margin-bottom:20px;">
-        <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">流式输出</label>
-        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-          <input type="checkbox" id="settingsEnableStream" ${config.enableStream ? 'checked' : ''} style="width:18px;height:18px;cursor:pointer;">
-          <span style="font-size:14px;color:#333;">启用流式输出（实时逐字显示）</span>
-        </label>
-        <div style="color:#999;font-size:12px;margin-top:6px;">关闭后将等待完整回答后一次性显示，兼容性更高。</div>
+      <div style="border-top:2px solid #e0e0e0;margin:24px 0;padding-top:20px;">
+        <h3 style="font-size:16px;font-weight:600;color:#ff5e62;margin-bottom:16px;">📝 提示词配置</h3>
+        
+        <div style="margin-bottom:20px;">
+          <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">总结模板</label>
+          <select id="settingsSummaryTemplate" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px;font-family:inherit;background:#fff;color:#333;cursor:pointer;">
+            <option value="default">📝 通用总结（默认）</option>
+            <option value="general">📝 通用总结</option>
+            <option value="technical">💻 技术文档</option>
+            <option value="news">📰 新闻文章</option>
+            <option value="tutorial">📚 教程指南</option>
+            <option value="research">🔬 学术论文</option>
+            <option value="product">🎁 产品介绍</option>
+            <option value="concise">✨ 简洁摘要</option>
+            <option value="detailed">📋 详细分析</option>
+            <option value="custom">✏️ 自定义</option>
+          </select>
+          <div id="templateDesc" style="color:#999;font-size:12px;margin-top:6px;">选择适合的总结模板，或使用自定义提示词</div>
+        </div>
+
+        <div style="margin-bottom:20px;">
+          <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">总结提示词</label>
+          <textarea id="settingsSummaryPrompt" rows="4" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;font-family:inherit;line-height:1.6;resize:vertical;" placeholder="用于生成网页内容摘要时的系统指令">${config.summaryPrompt || ''}</textarea>
+          <div style="color:#999;font-size:12px;margin-top:6px;">用于生成网页内容摘要时的系统指令</div>
+        </div>
+
+        <div style="margin-bottom:20px;">
+          <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">对话提示词</label>
+          <textarea id="settingsChatPrompt" rows="4" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;font-family:inherit;line-height:1.6;resize:vertical;" placeholder="用于后续追问时的系统指令">${config.chatPrompt || ''}</textarea>
+          <div style="color:#999;font-size:12px;margin-top:6px;">用于后续追问时的系统指令，使用 {summary} 占位符表示页面摘要</div>
+        </div>
       </div>
 
       <div style="display:flex;gap:12px;margin-top:24px;">
@@ -1299,16 +1411,58 @@
       });
     });
 
+    // 提示词模板选择事件
+    const templateSelect = modal.querySelector('#settingsSummaryTemplate');
+    const summaryPromptTextarea = modal.querySelector('#settingsSummaryPrompt');
+    const templateDesc = modal.querySelector('#templateDesc');
+    
+    // 设置当前选中的模板
+    const currentTemplate = config.summaryTemplate || 'default';
+    templateSelect.value = currentTemplate;
+    
+    // 更新提示词和描述
+    function updatePromptFromTemplate(template) {
+      const templates = window.WebChatConfig ? window.WebChatConfig.PROMPT_TEMPLATES.summary : {};
+      
+      if (template === 'custom') {
+        templateDesc.textContent = '使用自定义提示词，可以根据需要自由编辑';
+        summaryPromptTextarea.disabled = false;
+        summaryPromptTextarea.style.opacity = '1';
+        summaryPromptTextarea.style.background = '#fff';
+      } else {
+        const templateData = templates[template];
+        if (templateData) {
+          summaryPromptTextarea.value = templateData.prompt;
+          templateDesc.textContent = templateData.description || '选择适合的总结模板';
+        }
+        summaryPromptTextarea.disabled = true;
+        summaryPromptTextarea.style.opacity = '0.6';
+        summaryPromptTextarea.style.background = '#f5f5f5';
+      }
+    }
+    
+    // 初始化提示词显示
+    updatePromptFromTemplate(currentTemplate);
+    
+    // 模板选择变化事件
+    templateSelect.addEventListener('change', (e) => {
+      updatePromptFromTemplate(e.target.value);
+    });
+
     // 保存配置按钮
     modal.querySelector('#saveSettingsBtn').addEventListener('click', async () => {
+      const selectedTemplate = modal.querySelector('#settingsSummaryTemplate').value;
+      const summaryPrompt = modal.querySelector('#settingsSummaryPrompt').value.trim();
+      const chatPrompt = modal.querySelector('#settingsChatPrompt').value.trim();
+      
       const newConfig = {
         apiKey: modal.querySelector('#settingsApiKey').value.trim(),
         model: modal.querySelector('#settingsModel').value.trim(),
         apiEndpoint: modal.querySelector('#settingsEndpoint').value.trim(),
         opacity: parseInt(modal.querySelector('#settingsOpacity').value),
-        enableStream: modal.querySelector('#settingsEnableStream').checked,
-        summaryPrompt: config.summaryPrompt,
-        chatPrompt: config.chatPrompt
+        summaryTemplate: selectedTemplate,
+        summaryPrompt: selectedTemplate === 'custom' ? summaryPrompt : (window.WebChatConfig?.PROMPT_TEMPLATES.summary[selectedTemplate]?.prompt || summaryPrompt),
+        chatPrompt: chatPrompt || config.chatPrompt
       };
 
       if (!newConfig.apiKey) {
@@ -1534,6 +1688,67 @@
     e.preventDefault();
     e.stopPropagation();
     showHistory();
+  });
+
+  // 复制对话按钮事件
+  copyBtn.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    
+    if (currentSession.length === 0) {
+      copyBtn.textContent = '⚠️';
+      copyBtn.title = '暂无对话内容';
+      setTimeout(() => {
+        copyBtn.textContent = '📋';
+        copyBtn.title = '复制对话为 Markdown';
+      }, 2000);
+      return;
+    }
+    
+    // 生成 Markdown 格式的对话内容
+    let markdown = `# WebChat AI 对话记录\n\n`;
+    markdown += `> 时间：${new Date().toLocaleString()}\n`;
+    markdown += `> 页面：${document.title}\n`;
+    markdown += `> 链接：${window.location.href}\n\n`;
+    markdown += `---\n\n`;
+    
+    // 如果有页面摘要，添加到开头
+    if (pageContext) {
+      markdown += `## 📄 页面摘要\n\n${pageContext}\n\n---\n\n`;
+    }
+    
+    // 添加对话内容
+    currentSession.forEach((m, idx) => {
+      if (m.role === 'user') {
+        markdown += `## 👤 用户\n\n${m.content}\n\n`;
+      } else {
+        markdown += `## 🤖 AI 助手\n\n${m.content}\n\n`;
+      }
+      
+      if (idx < currentSession.length - 1) {
+        markdown += `---\n\n`;
+      }
+    });
+    
+    // 复制到剪贴板
+    try {
+      await navigator.clipboard.writeText(markdown);
+      copyBtn.textContent = '✅';
+      copyBtn.title = '已复制';
+      
+      setTimeout(() => {
+        copyBtn.textContent = '📋';
+        copyBtn.title = '复制对话为 Markdown';
+      }, 2000);
+    } catch (err) {
+      console.error('复制失败:', err);
+      copyBtn.textContent = '❌';
+      copyBtn.title = '复制失败';
+      setTimeout(() => {
+        copyBtn.textContent = '📋';
+        copyBtn.title = '复制对话为 Markdown';
+      }, 2000);
+    }
   });
 
   // 主题按钮事件
