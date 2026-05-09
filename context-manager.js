@@ -76,10 +76,11 @@ class ContextManager {
       const response = await fetch(config.apiEndpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${config.apiKey}`,
+          ...window.WebChatConfig.buildAuthHeaders(config.apiKey, config.apiEndpoint),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
+        body: JSON.stringify(window.WebChatConfig.buildRequestBody({
+          apiMode: config.apiMode,
           model: config.model,
           messages: [
             {
@@ -92,11 +93,11 @@ class ContextManager {
             }
           ],
           temperature: 0.3
-        })
+        }))
       });
 
-      const data = await response.json();
-      const summary = data.choices?.[0]?.message?.content;
+      const data = await window.WebChatConfig.parseJsonResponse(response);
+      const summary = window.WebChatConfig.extractTextFromResponse(data, config.apiMode);
 
       if (summary) {
         return [{

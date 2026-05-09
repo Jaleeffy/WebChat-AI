@@ -259,6 +259,8 @@
         const defaultConfig = window.WebChatConfig ? window.WebChatConfig.DEFAULT_CONFIG : {
           model: 'openai/gpt-oss-120b',
           apiKey: 'sk-GfPVMZ42myQmeQIN1T5KaA1FbRb5HrDqhcDzRizEiL7U1RUo',
+          apiMode: 'chat_completions',
+          apiBaseUrl: 'https://api.agentify.top/v1',
           apiEndpoint: 'https://api.agentify.top/v1/chat/completions',
           summaryPrompt: '你是一个专业的内容分析助手。根据页面内容进行总结，请使用 markdown 格式返回回答，没有字数限制，但要求文字精炼、简洁准确，语言要求返回简体中文，并且进行中英文混排优化。可以通过编号列表（1. 2. 3.）列出核心要点。注意不要输出标题，例如：核心要点总结、帖子总结等，直接输出文本段落。',
           chatPrompt: '你是一个智能页面助手。当前页面内容摘要：{summary}\n\n请基于页面内容回答用户的问题，回答要准确、简洁、友好。',
@@ -267,9 +269,22 @@
         };
         
         resolve({
+          apiMode: cfg.apiMode || defaultConfig.apiMode,
           model: cfg.model || defaultConfig.model,
           apiKey: cfg.apiKey || defaultConfig.apiKey,
-          apiEndpoint: cfg.apiEndpoint || defaultConfig.apiEndpoint,
+          apiBaseUrl: cfg.apiBaseUrl
+            || (window.WebChatConfig ? window.WebChatConfig.extractApiBaseUrl(cfg.apiEndpoint) : '')
+            || defaultConfig.apiBaseUrl
+            || defaultConfig.apiEndpoint,
+          apiEndpoint: window.WebChatConfig
+            ? window.WebChatConfig.normalizeApiEndpoint(
+              cfg.apiBaseUrl
+              || (window.WebChatConfig ? window.WebChatConfig.extractApiBaseUrl(cfg.apiEndpoint) : '')
+              || defaultConfig.apiBaseUrl
+              || defaultConfig.apiEndpoint,
+              cfg.apiMode || defaultConfig.apiMode
+            )
+            : (cfg.apiEndpoint || defaultConfig.apiEndpoint),
           summaryPrompt: cfg.summaryPrompt || defaultConfig.summaryPrompt,
           chatPrompt: cfg.chatPrompt || defaultConfig.chatPrompt,
           opacity: cfg.opacity || defaultConfig.opacity,
@@ -543,10 +558,11 @@
       const response = await fetch(config.apiEndpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${config.apiKey}`,
+          ...window.WebChatConfig.buildAuthHeaders(config.apiKey, config.apiEndpoint),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
+        body: JSON.stringify(window.WebChatConfig.buildRequestBody({
+          apiMode: config.apiMode,
           model: config.model,
           messages: [
             {
@@ -559,10 +575,10 @@
             }
           ],
           temperature: 0.7
-        })
+        }))
       });
 
-      const data = await response.json();
+      const data = await window.WebChatConfig.parseJsonResponse(response);
       loadingMsg.remove();
       
       if (data.error) {
@@ -570,7 +586,7 @@
         return '';
       }
       
-      const summary = data.choices?.[0]?.message?.content || '无法生成摘要';
+      const summary = window.WebChatConfig.extractTextFromResponse(data, config.apiMode) || '无法生成摘要';
       pageContext = summary;
       appendMessage('assistant', `📄 页面摘要：\n\n${summary}\n\n有什么问题想问我吗？`);
       
@@ -626,24 +642,25 @@
     const response = await fetch(config.apiEndpoint, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${config.apiKey}`,
+        ...window.WebChatConfig.buildAuthHeaders(config.apiKey, config.apiEndpoint),
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({
+      body: JSON.stringify(window.WebChatConfig.buildRequestBody({
+        apiMode: config.apiMode,
         model: config.model,
-        messages: messages,
+        messages,
         temperature: 0.7
-      })
+      }))
     });
 
-    const data = await response.json().catch(() => ({}));
+    const data = await window.WebChatConfig.parseJsonResponse(response);
     if (!response.ok) {
       throw new Error(data.error?.message || `HTTP ${response.status}: ${response.statusText}`);
     }
     if (data.error) {
       throw new Error(data.error.message);
     }
-    return data.choices?.[0]?.message?.content || '';
+    return window.WebChatConfig.extractTextFromResponse(data, config.apiMode) || '';
   }
 
   // 发送消息（支持流式开关、缓存、上下文管理）
@@ -782,10 +799,11 @@
       const response = await fetch(config.apiEndpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${config.apiKey}`,
+          ...window.WebChatConfig.buildAuthHeaders(config.apiKey, config.apiEndpoint),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
+        body: JSON.stringify(window.WebChatConfig.buildRequestBody({
+          apiMode: config.apiMode,
           model: config.model,
           messages: [
             {
@@ -798,11 +816,11 @@
             }
           ],
           temperature: 0.5
-        })
+        }))
       });
 
-      const data = await response.json();
-      return data.choices?.[0]?.message?.content?.trim() || `对话 ${new Date().toLocaleString()}`;
+      const data = await window.WebChatConfig.parseJsonResponse(response);
+      return window.WebChatConfig.extractTextFromResponse(data, config.apiMode)?.trim() || `对话 ${new Date().toLocaleString()}`;
     } catch (error) {
       return `对话 ${new Date().toLocaleString()}`;
     }
@@ -817,10 +835,11 @@
       const response = await fetch(config.apiEndpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${config.apiKey}`,
+          ...window.WebChatConfig.buildAuthHeaders(config.apiKey, config.apiEndpoint),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
+        body: JSON.stringify(window.WebChatConfig.buildRequestBody({
+          apiMode: config.apiMode,
           model: config.model,
           messages: [
             {
@@ -833,11 +852,11 @@
             }
           ],
           temperature: 0.5
-        })
+        }))
       });
 
-      const data = await response.json();
-      return data.choices?.[0]?.message?.content?.trim() || '暂无梗概';
+      const data = await window.WebChatConfig.parseJsonResponse(response);
+      return window.WebChatConfig.extractTextFromResponse(data, config.apiMode)?.trim() || '暂无梗概';
     } catch (error) {
       return '暂无梗概';
     }
@@ -1279,12 +1298,13 @@
       top: '50%',
       left: '50%',
       transform: 'translate(-50%, -50%)',
-      width: '600px',
+      width: '980px',
       maxHeight: '85vh',
-      background: '#fff',
-      border: '1px solid #e0e0e0',
-      borderRadius: '12px',
-      boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
+      background: 'rgba(255,250,245,0.94)',
+      border: '1px solid rgba(255,255,255,0.65)',
+      borderRadius: '24px',
+      boxShadow: '0 24px 70px rgba(57,33,18,0.22)',
+      backdropFilter: 'blur(18px)',
       zIndex: '2147483647',
       display: 'flex',
       flexDirection: 'column',
@@ -1293,99 +1313,478 @@
 
     const modalHeader = document.createElement('div');
     modalHeader.style.cssText = `
-      padding: 16px;
-      background: linear-gradient(135deg, #ff5e62 0%, #ff9966 100%);
+      padding: 18px 22px;
+      background: linear-gradient(135deg, #da6238 0%, #ef8a54 100%);
       color: #fff;
-      font-weight: 600;
+      font-weight: 700;
       font-size: 16px;
       display: flex;
       justify-content: space-between;
       align-items: center;
     `;
     modalHeader.innerHTML = `
-      <span>⚙️ 模型配置</span>
-      <button id="closeSettingsModal" style="background:none;border:none;color:#fff;cursor:pointer;font-size:18px;padding:4px 8px;">✕</button>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <span>⚙️ 设置控制台</span>
+        <span style="font-size:12px;font-weight:400;opacity:0.84;">连接、模型、体验与提示词在同一工作区内切换管理</span>
+      </div>
+      <button id="closeSettingsModal" style="background:none;border:none;color:#fff;cursor:pointer;font-size:18px;padding:6px 10px;border-radius:10px;">✕</button>
     `;
     modal.appendChild(modalHeader);
 
     const settingsContent = document.createElement('div');
-    settingsContent.style.cssText = 'flex:1;overflow-y:auto;padding:24px;';
+    settingsContent.style.cssText = 'flex:1;overflow-y:auto;padding:22px;';
 
     settingsContent.innerHTML = `
-      <div style="margin-bottom:20px;">
-        <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">API Key *</label>
-        <input type="password" id="settingsApiKey" value="${config.apiKey || ''}" placeholder="请输入您的 API Key" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px;font-family:inherit;">
-        <div style="color:#999;font-size:12px;margin-top:6px;">您的 API Key 将安全地存储在本地</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:18px;">
+        <button type="button" class="settings-tab-btn active" data-tab="connection" style="padding:12px 16px;border:none;border-radius:16px;background:linear-gradient(135deg, #da6238 0%, #ef8a54 100%);color:#fff;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 10px 24px rgba(217,91,50,0.28);">连接</button>
+        <button type="button" class="settings-tab-btn" data-tab="model" style="padding:12px 16px;border:1px solid transparent;border-radius:16px;background:rgba(255,255,255,0.7);color:#5f4d42;font-size:13px;font-weight:700;cursor:pointer;">模型</button>
+        <button type="button" class="settings-tab-btn" data-tab="experience" style="padding:12px 16px;border:1px solid transparent;border-radius:16px;background:rgba(255,255,255,0.7);color:#5f4d42;font-size:13px;font-weight:700;cursor:pointer;">体验</button>
+        <button type="button" class="settings-tab-btn" data-tab="prompts" style="padding:12px 16px;border:1px solid transparent;border-radius:16px;background:rgba(255,255,255,0.7);color:#5f4d42;font-size:13px;font-weight:700;cursor:pointer;">提示词</button>
       </div>
 
-      <div style="margin-bottom:20px;">
-        <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">模型</label>
-        <input type="text" id="settingsModel" value="${config.model || 'openai/gpt-oss-120b'}" placeholder="openai/gpt-oss-120b" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px;font-family:inherit;">
-        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
-          <button class="model-preset-btn" data-model="openai/gpt-oss-120b" style="padding:6px 12px;background:#f0f0f0;border:1px solid #ddd;border-radius:6px;font-size:12px;cursor:pointer;transition:all 0.2s;">GPT-OSS-120B</button>
-          <button class="model-preset-btn" data-model="gpt-4o-mini" style="padding:6px 12px;background:#f0f0f0;border:1px solid #ddd;border-radius:6px;font-size:12px;cursor:pointer;transition:all 0.2s;">GPT-4o Mini</button>
-          <button class="model-preset-btn" data-model="glm-4.6" style="padding:6px 12px;background:#f0f0f0;border:1px solid #ddd;border-radius:6px;font-size:12px;cursor:pointer;transition:all 0.2s;">GLM-4.6</button>
-          <button class="model-preset-btn" data-model="deepseek-chat" style="padding:6px 12px;background:#f0f0f0;border:1px solid #ddd;border-radius:6px;font-size:12px;cursor:pointer;transition:all 0.2s;">DeepSeek</button>
+      <div class="settings-tab-panel active" data-panel="connection">
+        <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:18px;">
+          <div style="padding:22px;border-radius:22px;background:#fff;border:1px solid rgba(61,44,33,0.12);box-shadow:0 12px 32px rgba(57,33,18,0.08);">
+            <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:17px;font-weight:700;color:#23160f;">API 认证</div>
+                <div style="margin-top:6px;color:#8e7c70;font-size:12px;line-height:1.6;">配置访问凭证和请求入口，连接类信息集中管理。</div>
+              </div>
+              <div style="min-width:44px;height:44px;border-radius:14px;background:rgba(217,91,50,0.1);display:flex;align-items:center;justify-content:center;color:#b8431d;font-size:18px;">🔐</div>
+            </div>
+
+            <div style="display:grid;gap:16px;">
+              <div>
+                <label style="display:block;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">API Key *</label>
+                <input type="password" id="settingsApiKey" value="${config.apiKey || ''}" placeholder="请输入您的 API Key" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:14px;font-family:inherit;background:#fff;color:#23160f;">
+                <div style="color:#8e7c70;font-size:12px;margin-top:6px;line-height:1.6;">API Key 将安全地存储在本地浏览器存储中。</div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:220px 1fr;gap:12px;">
+                <div>
+                  <label style="display:block;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">接口方式</label>
+                  <select id="settingsApiMode" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:14px;font-family:inherit;background:#fff;color:#23160f;">
+                    <option value="chat_completions" ${config.apiMode === 'responses' ? '' : 'selected'}>Chat Completions</option>
+                    <option value="responses" ${config.apiMode === 'responses' ? 'selected' : ''}>Responses</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="display:block;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">基础地址</label>
+                  <input type="text" id="settingsEndpoint" value="${config.apiBaseUrl || config.apiEndpoint || 'https://api.agentify.top/v1'}" placeholder="https://api.agentify.top/v1" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:14px;font-family:inherit;background:#fff;color:#23160f;">
+                </div>
+              </div>
+
+              <div style="color:#8e7c70;font-size:12px;line-height:1.6;">若只填写到域名或 /v1，将按接口方式自动补全。</div>
+              <div id="settingsEndpointPreview" style="padding:12px 14px;border-radius:14px;background:#fff7f4;border:1px solid #ffd6c7;color:#8a4b35;font-size:12px;line-height:1.65;word-break:break-all;">实际请求地址：-</div>
+            </div>
+          </div>
+
+          <div style="padding:22px;border-radius:22px;background:#fff;border:1px solid rgba(61,44,33,0.12);box-shadow:0 12px 32px rgba(57,33,18,0.08);">
+            <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:17px;font-weight:700;color:#23160f;">连接说明</div>
+                <div style="margin-top:6px;color:#8e7c70;font-size:12px;line-height:1.6;">快速确认当前接口策略，减少地址格式错误。</div>
+              </div>
+              <div style="min-width:44px;height:44px;border-radius:14px;background:rgba(217,91,50,0.1);display:flex;align-items:center;justify-content:center;color:#b8431d;font-size:18px;">🧭</div>
+            </div>
+
+            <div style="display:grid;gap:14px;">
+              <div style="padding:14px 16px;border-radius:16px;border:1px solid rgba(61,44,33,0.12);background:linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(250,245,241,0.95) 100%);">
+                <div style="font-size:14px;font-weight:700;color:#23160f;margin-bottom:4px;">自动补全规则</div>
+                <div style="color:#8e7c70;font-size:12px;line-height:1.6;">输入域名或 \`/v1\` 时，会按接口方式自动补全为完整请求地址。</div>
+              </div>
+              <div style="padding:14px 16px;border-radius:16px;border:1px solid rgba(61,44,33,0.12);background:linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(250,245,241,0.95) 100%);">
+                <div style="font-size:14px;font-weight:700;color:#23160f;margin-bottom:4px;">Azure OpenAI</div>
+                <div style="color:#8e7c70;font-size:12px;line-height:1.6;">若使用 Azure 域名，会保留 deployment 路径，并自动补足缺失尾段和 \`api-version\`。</div>
+              </div>
+              <button id="quickSettingsConnectionTest" type="button" style="padding:12px 16px;border-radius:14px;background:rgba(217,91,50,0.1);color:#b8431d;border:1px solid rgba(217,91,50,0.18);font-size:14px;font-weight:700;cursor:pointer;">⚡ 快速测试当前连接</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div style="margin-bottom:20px;">
-        <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">API 端点</label>
-        <input type="url" id="settingsEndpoint" value="${config.apiEndpoint || 'https://api.agentify.top/v1/chat/completions'}" placeholder="https://api.agentify.top/v1/chat/completions" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px;font-family:inherit;">
-        <div style="color:#999;font-size:12px;margin-top:6px;">支持 OpenAI 兼容的 API 端点</div>
-      </div>
+      <div class="settings-tab-panel" data-panel="model" style="display:none;">
+        <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:18px;">
+          <div style="padding:22px;border-radius:22px;background:#fff;border:1px solid rgba(61,44,33,0.12);box-shadow:0 12px 32px rgba(57,33,18,0.08);">
+            <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:17px;font-weight:700;color:#23160f;">模型选择</div>
+                <div style="margin-top:6px;color:#8e7c70;font-size:12px;line-height:1.6;">手动输入、远程拉取和快捷预设整合在同一区域。</div>
+              </div>
+              <div style="min-width:44px;height:44px;border-radius:14px;background:rgba(217,91,50,0.1);display:flex;align-items:center;justify-content:center;color:#b8431d;font-size:18px;">🧠</div>
+            </div>
 
-      <div style="margin-bottom:20px;">
-        <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">对话框透明度</label>
-        <div style="display:flex;align-items:center;gap:16px;">
-          <input type="range" id="settingsOpacity" min="50" max="100" value="${config.opacity || 100}" step="5" style="flex:1;height:6px;border-radius:3px;background:#e0e0e0;outline:none;">
-          <span id="opacityValue" style="min-width:50px;text-align:center;font-weight:600;color:#ff5e62;font-size:16px;">${config.opacity || 100}%</span>
+            <div style="display:grid;gap:16px;">
+              <div>
+                <label style="display:block;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">模型 ID</label>
+                <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;">
+                  <input type="text" id="settingsModel" list="settingsModelSuggestions" value="${config.model || 'openai/gpt-oss-120b'}" placeholder="openai/gpt-oss-120b" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:14px;font-family:inherit;background:#fff;color:#23160f;">
+                  <button id="fetchSettingsModelsBtn" type="button" style="padding:12px 16px;background:rgba(217,91,50,0.1);color:#b8431d;border:1px solid rgba(217,91,50,0.18);border-radius:14px;cursor:pointer;font-size:14px;font-weight:700;">📥 获取模型列表</button>
+                </div>
+                <datalist id="settingsModelSuggestions"></datalist>
+                <div style="color:#8e7c70;font-size:12px;margin-top:6px;line-height:1.6;">支持直接输入模型 ID，也可以从远程接口拉取列表。</div>
+              </div>
+
+              <div>
+                <label style="display:block;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">远程模型列表</label>
+                <select id="settingsModelSelect" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:14px;font-family:inherit;background:#fff;color:#23160f;" disabled>
+                  <option value="">获取后可从这里直接选择模型</option>
+                </select>
+                <div id="settingsModelFetchStatus" style="color:#8e7c70;font-size:12px;margin-top:6px;line-height:1.6;word-break:break-all;">支持从 OpenAI 兼容接口的 /models 拉取模型列表</div>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="model-preset-btn" type="button" data-model="openai/gpt-oss-120b" style="padding:8px 12px;background:rgba(61,44,33,0.06);border:1px solid rgba(61,44,33,0.08);border-radius:12px;font-size:12px;cursor:pointer;transition:all 0.2s;">GPT-OSS-120B</button>
+                <button class="model-preset-btn" type="button" data-model="gpt-4o-mini" style="padding:8px 12px;background:rgba(61,44,33,0.06);border:1px solid rgba(61,44,33,0.08);border-radius:12px;font-size:12px;cursor:pointer;transition:all 0.2s;">GPT-4o Mini</button>
+                <button class="model-preset-btn" type="button" data-model="glm-4.6" style="padding:8px 12px;background:rgba(61,44,33,0.06);border:1px solid rgba(61,44,33,0.08);border-radius:12px;font-size:12px;cursor:pointer;transition:all 0.2s;">GLM-4.6</button>
+                <button class="model-preset-btn" type="button" data-model="deepseek-chat" style="padding:8px 12px;background:rgba(61,44,33,0.06);border:1px solid rgba(61,44,33,0.08);border-radius:12px;font-size:12px;cursor:pointer;transition:all 0.2s;">DeepSeek</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="padding:22px;border-radius:22px;background:#fff;border:1px solid rgba(61,44,33,0.12);box-shadow:0 12px 32px rgba(57,33,18,0.08);">
+            <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:17px;font-weight:700;color:#23160f;">操作提示</div>
+                <div style="margin-top:6px;color:#8e7c70;font-size:12px;line-height:1.6;">模型操作说明集中放在右侧，减少编辑打断。</div>
+              </div>
+              <div style="min-width:44px;height:44px;border-radius:14px;background:rgba(217,91,50,0.1);display:flex;align-items:center;justify-content:center;color:#b8431d;font-size:18px;">📦</div>
+            </div>
+
+            <div style="display:grid;gap:14px;">
+              <div style="padding:14px 16px;border-radius:16px;border:1px solid rgba(61,44,33,0.12);background:linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(250,245,241,0.95) 100%);">
+                <div style="font-size:14px;font-weight:700;color:#23160f;margin-bottom:4px;">先配置连接，再拉模型</div>
+                <div style="color:#8e7c70;font-size:12px;line-height:1.6;">模型列表会使用当前 API Key、接口方式和基础地址推导出的完整端点。</div>
+              </div>
+              <div style="padding:14px 16px;border-radius:16px;border:1px solid rgba(61,44,33,0.12);background:linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(250,245,241,0.95) 100%);">
+                <div style="font-size:14px;font-weight:700;color:#23160f;margin-bottom:4px;">兼容回退</div>
+                <div style="color:#8e7c70;font-size:12px;line-height:1.6;">若服务商不提供 /models，仍可继续手动填写模型 ID，不影响使用。</div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div style="border-top:2px solid #e0e0e0;margin:24px 0;padding-top:20px;">
-        <h3 style="font-size:16px;font-weight:600;color:#ff5e62;margin-bottom:16px;">📝 提示词配置</h3>
-        
-        <div style="margin-bottom:20px;">
-          <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">总结模板</label>
-          <select id="settingsSummaryTemplate" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px;font-family:inherit;background:#fff;color:#333;cursor:pointer;">
-            <option value="default">📝 通用总结（默认）</option>
-            <option value="general">📝 通用总结</option>
-            <option value="technical">💻 技术文档</option>
-            <option value="news">📰 新闻文章</option>
-            <option value="tutorial">📚 教程指南</option>
-            <option value="research">🔬 学术论文</option>
-            <option value="product">🎁 产品介绍</option>
-            <option value="concise">✨ 简洁摘要</option>
-            <option value="detailed">📋 详细分析</option>
-            <option value="custom">✏️ 自定义</option>
-          </select>
-          <div id="templateDesc" style="color:#999;font-size:12px;margin-top:6px;">选择适合的总结模板，或使用自定义提示词</div>
-        </div>
+      <div class="settings-tab-panel" data-panel="experience" style="display:none;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
+          <div style="padding:22px;border-radius:22px;background:#fff;border:1px solid rgba(61,44,33,0.12);box-shadow:0 12px 32px rgba(57,33,18,0.08);">
+            <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:17px;font-weight:700;color:#23160f;">界面透明度</div>
+                <div style="margin-top:6px;color:#8e7c70;font-size:12px;line-height:1.6;">直观调整对话框显示强度。</div>
+              </div>
+              <div style="min-width:44px;height:44px;border-radius:14px;background:rgba(217,91,50,0.1);display:flex;align-items:center;justify-content:center;color:#b8431d;font-size:18px;">🎚️</div>
+            </div>
 
-        <div style="margin-bottom:20px;">
-          <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">总结提示词</label>
-          <textarea id="settingsSummaryPrompt" rows="4" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;font-family:inherit;line-height:1.6;resize:vertical;" placeholder="用于生成网页内容摘要时的系统指令">${config.summaryPrompt || ''}</textarea>
-          <div style="color:#999;font-size:12px;margin-top:6px;">用于生成网页内容摘要时的系统指令</div>
-        </div>
+            <div style="padding:16px;border-radius:18px;background:linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(247,242,237,0.98) 100%);border:1px solid rgba(61,44,33,0.12);">
+              <label style="display:block;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">对话框透明度</label>
+              <div style="color:#8e7c70;font-size:12px;line-height:1.6;">数值越小越透明，适合边看网页边对话。</div>
+              <div style="display:flex;align-items:center;gap:16px;margin-top:14px;">
+                <input type="range" id="settingsOpacity" min="50" max="100" value="${config.opacity || 100}" step="5" style="flex:1;height:6px;border-radius:999px;background:linear-gradient(90deg, rgba(217,91,50,0.22) 0%, rgba(217,91,50,0.6) 100%);outline:none;">
+                <span id="opacityValue" style="min-width:62px;text-align:center;padding:10px 12px;border-radius:999px;background:rgba(217,91,50,0.1);color:#b8431d;font-size:13px;font-weight:800;">${config.opacity || 100}%</span>
+              </div>
+            </div>
+          </div>
 
-        <div style="margin-bottom:20px;">
-          <label style="display:block;font-weight:600;color:#333;margin-bottom:8px;font-size:14px;">对话提示词</label>
-          <textarea id="settingsChatPrompt" rows="4" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:6px;font-size:13px;font-family:inherit;line-height:1.6;resize:vertical;" placeholder="用于后续追问时的系统指令">${config.chatPrompt || ''}</textarea>
-          <div style="color:#999;font-size:12px;margin-top:6px;">用于后续追问时的系统指令，使用 {summary} 占位符表示页面摘要</div>
+          <div style="padding:22px;border-radius:22px;background:#fff;border:1px solid rgba(61,44,33,0.12);box-shadow:0 12px 32px rgba(57,33,18,0.08);">
+            <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:17px;font-weight:700;color:#23160f;">保存与测试</div>
+                <div style="margin-top:6px;color:#8e7c70;font-size:12px;line-height:1.6;">当前弹窗内直接完成配置保存和连通性校验。</div>
+              </div>
+              <div style="min-width:44px;height:44px;border-radius:14px;background:rgba(217,91,50,0.1);display:flex;align-items:center;justify-content:center;color:#b8431d;font-size:18px;">⚡</div>
+            </div>
+
+            <div style="display:grid;gap:12px;">
+              <button id="saveSettingsBtn" type="button" style="padding:14px 18px;background:linear-gradient(135deg, #d95b32 0%, #ee8651 100%);color:#fff;border:none;border-radius:14px;cursor:pointer;font-size:14px;font-weight:700;box-shadow:0 12px 24px rgba(217,91,50,0.25);">💾 保存配置</button>
+              <button id="testConnectionBtn" type="button" style="padding:14px 18px;background:rgba(61,44,33,0.06);color:#5f4d42;border:1px solid rgba(61,44,33,0.08);border-radius:14px;cursor:pointer;font-size:14px;font-weight:700;">🧪 测试连接</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div style="display:flex;gap:12px;margin-top:24px;">
-        <button id="saveSettingsBtn" style="flex:1;padding:12px 20px;background:linear-gradient(135deg, #ff5e62 0%, #ff9966 100%);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;transition:all 0.2s;">💾 保存配置</button>
-        <button id="testConnectionBtn" style="flex:1;padding:12px 20px;background:#f0f0f0;color:#666;border:none;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;transition:all 0.2s;">🧪 测试连接</button>
+      <div class="settings-tab-panel" data-panel="prompts" style="display:none;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
+          <div style="padding:22px;border-radius:22px;background:#fff;border:1px solid rgba(61,44,33,0.12);box-shadow:0 12px 32px rgba(57,33,18,0.08);">
+            <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:17px;font-weight:700;color:#23160f;">页面摘要提示词</div>
+                <div style="margin-top:6px;color:#8e7c70;font-size:12px;line-height:1.6;">控制页面内容总结的结构、语言和输出形式。</div>
+              </div>
+              <div style="min-width:44px;height:44px;border-radius:14px;background:rgba(217,91,50,0.1);display:flex;align-items:center;justify-content:center;color:#b8431d;font-size:18px;">📝</div>
+            </div>
+
+            <div style="display:grid;gap:16px;">
+              <div>
+                <label style="display:block;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">摘要模板</label>
+                <select id="settingsSummaryTemplate" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:14px;font-family:inherit;background:#fff;color:#23160f;">
+                  <option value="default">📝 通用总结（默认）</option>
+                  <option value="general">📝 通用总结</option>
+                  <option value="technical">💻 技术文档</option>
+                  <option value="news">📰 新闻文章</option>
+                  <option value="tutorial">📚 教程指南</option>
+                  <option value="research">🔬 学术论文</option>
+                  <option value="product">🎁 产品介绍</option>
+                  <option value="concise">✨ 简洁摘要</option>
+                  <option value="detailed">📋 详细分析</option>
+                  <option value="custom">✏️ 自定义</option>
+                </select>
+                <div id="templateDesc" style="margin-top:8px;padding:12px 14px;border-radius:14px;background:rgba(61,44,33,0.045);border:1px solid rgba(61,44,33,0.08);color:#8e7c70;font-size:12px;line-height:1.65;">选择适合的摘要模板，或使用自定义提示词</div>
+              </div>
+
+              <div>
+                <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">
+                  <span>摘要提示词</span>
+                  <button type="button" id="resetSettingsSummaryBtn" style="padding:8px 12px;background:rgba(61,44,33,0.06);color:#5f4d42;border:1px solid rgba(61,44,33,0.08);border-radius:12px;font-size:12px;font-weight:700;cursor:pointer;">恢复默认</button>
+                </label>
+                <textarea id="settingsSummaryPrompt" rows="8" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:13px;font-family:inherit;line-height:1.7;resize:vertical;background:#fff;color:#23160f;" placeholder="用于生成网页内容摘要时的系统指令">${config.summaryPrompt || ''}</textarea>
+                <div style="color:#8e7c70;font-size:12px;margin-top:6px;line-height:1.6;">适合定义摘要的深度、格式和输出风格。</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="padding:22px;border-radius:22px;background:#fff;border:1px solid rgba(61,44,33,0.12);box-shadow:0 12px 32px rgba(57,33,18,0.08);">
+            <div style="display:flex;justify-content:space-between;gap:16px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:17px;font-weight:700;color:#23160f;">对话助手提示词</div>
+                <div style="margin-top:6px;color:#8e7c70;font-size:12px;line-height:1.6;">定义后续追问时的行为、口吻和上下文使用方式。</div>
+              </div>
+              <div style="min-width:44px;height:44px;border-radius:14px;background:rgba(217,91,50,0.1);display:flex;align-items:center;justify-content:center;color:#b8431d;font-size:18px;">💬</div>
+            </div>
+
+            <div style="display:grid;gap:16px;">
+              <div>
+                <label style="display:block;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">对话风格</label>
+                <select id="settingsChatTemplate" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:14px;font-family:inherit;background:#fff;color:#23160f;">
+                  <option value="default">💬 默认助手</option>
+                  <option value="technical">💻 技术顾问</option>
+                  <option value="tutor">🎓 学习导师</option>
+                  <option value="translator">🌐 翻译专家</option>
+                  <option value="analyst">📊 内容分析</option>
+                  <option value="custom">✏️ 自定义</option>
+                </select>
+                <div id="chatTemplateDesc" style="margin-top:8px;padding:12px 14px;border-radius:14px;background:rgba(61,44,33,0.045);border:1px solid rgba(61,44,33,0.08);color:#8e7c70;font-size:12px;line-height:1.65;">为后续追问选择统一回答风格，或切换到自定义手工编辑。</div>
+              </div>
+
+              <div>
+                <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700;color:#23160f;margin-bottom:8px;font-size:13px;">
+                  <span>对话提示词</span>
+                  <button type="button" id="resetSettingsChatBtn" style="padding:8px 12px;background:rgba(61,44,33,0.06);color:#5f4d42;border:1px solid rgba(61,44,33,0.08);border-radius:12px;font-size:12px;font-weight:700;cursor:pointer;">恢复默认</button>
+                </label>
+                <textarea id="settingsChatPrompt" rows="8" style="width:100%;padding:13px 15px;border:1px solid rgba(61,44,33,0.12);border-radius:14px;font-size:13px;font-family:inherit;line-height:1.7;resize:vertical;background:#fff;color:#23160f;" placeholder="用于后续追问时的系统指令">${config.chatPrompt || ''}</textarea>
+                <div style="color:#8e7c70;font-size:12px;margin-top:6px;line-height:1.6;">支持 {summary} 占位符，会自动替换为当前页面摘要。</div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div id="settingsStatus" style="display:none;margin-top:16px;padding:12px;border-radius:6px;font-size:13px;"></div>
+      <div id="settingsStatus" style="display:none;margin-top:18px;padding:14px 16px;border-radius:16px;font-size:13px;line-height:1.6;"></div>
     `;
 
     modal.appendChild(settingsContent);
     document.body.appendChild(modal);
+
+    const settingsModelInput = modal.querySelector('#settingsModel');
+    const settingsModelSelect = modal.querySelector('#settingsModelSelect');
+    const settingsModelSuggestions = modal.querySelector('#settingsModelSuggestions');
+    const settingsModelFetchStatus = modal.querySelector('#settingsModelFetchStatus');
+    const fetchSettingsModelsBtn = modal.querySelector('#fetchSettingsModelsBtn');
+    const quickSettingsConnectionTest = modal.querySelector('#quickSettingsConnectionTest');
+    const settingsApiMode = modal.querySelector('#settingsApiMode');
+    const settingsEndpointInput = modal.querySelector('#settingsEndpoint');
+    const settingsEndpointPreview = modal.querySelector('#settingsEndpointPreview');
+    const settingsTabButtons = Array.from(modal.querySelectorAll('.settings-tab-btn'));
+    const settingsTabPanels = Array.from(modal.querySelectorAll('.settings-tab-panel'));
+    let fetchedModels = [];
+
+    function activateSettingsTab(tabName) {
+      settingsTabButtons.forEach((button) => {
+        const isActive = button.dataset.tab === tabName;
+        button.classList.toggle('active', isActive);
+        button.style.background = isActive
+          ? 'linear-gradient(135deg, #da6238 0%, #ef8a54 100%)'
+          : 'rgba(255,255,255,0.7)';
+        button.style.color = isActive ? '#fff' : '#5f4d42';
+        button.style.boxShadow = isActive ? '0 10px 24px rgba(217,91,50,0.28)' : 'none';
+      });
+
+      settingsTabPanels.forEach((panel) => {
+        panel.style.display = panel.dataset.panel === tabName ? 'block' : 'none';
+      });
+    }
+
+    function getSelectedApiMode() {
+      return settingsApiMode.value || 'chat_completions';
+    }
+
+    function getNormalizedEndpoint() {
+      return window.WebChatConfig.normalizeApiEndpoint(
+        settingsEndpointInput.value.trim() || config.apiBaseUrl || config.apiEndpoint,
+        getSelectedApiMode()
+      );
+    }
+
+    function updateEndpointPreview() {
+      settingsEndpointPreview.textContent = `实际请求地址：${getNormalizedEndpoint() || '-'}`;
+    }
+
+    function updateModelFetchStatus(message, type = 'neutral') {
+      settingsModelFetchStatus.textContent = message;
+      if (type === 'success') {
+        settingsModelFetchStatus.style.color = '#28a745';
+      } else if (type === 'error') {
+        settingsModelFetchStatus.style.color = '#dc3545';
+      } else if (type === 'info') {
+        settingsModelFetchStatus.style.color = '#ff9966';
+      } else {
+        settingsModelFetchStatus.style.color = '#999';
+      }
+    }
+
+    function updateSummaryPromptFromTemplate(template) {
+      const templates = window.WebChatConfig ? window.WebChatConfig.PROMPT_TEMPLATES.summary : {};
+
+      if (template === 'custom') {
+        templateDesc.textContent = '使用自定义摘要提示词，可自由编辑文本内容。';
+        summaryPromptTextarea.disabled = false;
+        summaryPromptTextarea.style.opacity = '1';
+        summaryPromptTextarea.style.background = '#fff';
+        return;
+      }
+
+      if (template === 'default') {
+        summaryPromptTextarea.value = window.WebChatConfig.DEFAULT_CONFIG.summaryPrompt;
+        templateDesc.textContent = '使用默认摘要提示词，适合通用网页内容总结。';
+      } else if (templates[template]) {
+        summaryPromptTextarea.value = templates[template].prompt;
+        templateDesc.textContent = templates[template].description || '选择适合的摘要模板。';
+      }
+
+      summaryPromptTextarea.disabled = true;
+      summaryPromptTextarea.style.opacity = '0.72';
+      summaryPromptTextarea.style.background = '#f6f1eb';
+    }
+
+    function updateChatPromptFromTemplate(template) {
+      const templates = window.WebChatConfig ? window.WebChatConfig.PROMPT_TEMPLATES.chat : {};
+      const descriptions = {
+        default: '默认助手风格，适合大多数网页问答场景。',
+        technical: '偏专业、强调实现细节和最佳实践。',
+        tutor: '偏教学，适合学习型和解释型场景。',
+        translator: '偏翻译和外文理解辅助。',
+        analyst: '偏结构化分析，适合信息拆解和论证梳理。',
+        custom: '使用自定义对话提示词，可自由编辑。'
+      };
+
+      if (template === 'custom') {
+        chatTemplateDesc.textContent = descriptions.custom;
+        chatPromptTextarea.disabled = false;
+        chatPromptTextarea.style.opacity = '1';
+        chatPromptTextarea.style.background = '#fff';
+        return;
+      }
+
+      if (template === 'default') {
+        chatPromptTextarea.value = window.WebChatConfig.DEFAULT_CONFIG.chatPrompt;
+      } else if (templates[template]) {
+        chatPromptTextarea.value = templates[template];
+      }
+
+      chatTemplateDesc.textContent = descriptions[template] || descriptions.default;
+      chatPromptTextarea.disabled = true;
+      chatPromptTextarea.style.opacity = '0.72';
+      chatPromptTextarea.style.background = '#f6f1eb';
+    }
+
+    function populateModelOptions(models, selectedModel) {
+      fetchedModels = Array.isArray(models) ? models : [];
+      settingsModelSuggestions.innerHTML = '';
+      settingsModelSelect.innerHTML = '';
+
+      const placeholderOption = document.createElement('option');
+      placeholderOption.value = '';
+      placeholderOption.textContent = fetchedModels.length
+        ? '请选择一个模型'
+        : '获取后可从这里直接选择模型';
+      settingsModelSelect.appendChild(placeholderOption);
+
+      fetchedModels.forEach((item) => {
+        const datalistOption = document.createElement('option');
+        datalistOption.value = item.id;
+        settingsModelSuggestions.appendChild(datalistOption);
+
+        const selectOption = document.createElement('option');
+        selectOption.value = item.id;
+        selectOption.textContent = item.ownedBy
+          ? `${item.label} (${item.ownedBy})`
+          : item.label;
+        settingsModelSelect.appendChild(selectOption);
+      });
+
+      settingsModelSelect.disabled = fetchedModels.length === 0;
+
+      const matchedModel = fetchedModels.find((item) => item.id === selectedModel);
+      settingsModelSelect.value = matchedModel ? matchedModel.id : '';
+    }
+
+    async function loadModels() {
+      const apiKey = modal.querySelector('#settingsApiKey').value.trim();
+      const apiMode = getSelectedApiMode();
+      const apiEndpoint = getNormalizedEndpoint();
+
+      if (!apiKey) {
+        updateModelFetchStatus('请先输入 API Key', 'error');
+        showStatus('error', '❌ 请先输入 API Key');
+        return;
+      }
+
+      fetchSettingsModelsBtn.disabled = true;
+      fetchSettingsModelsBtn.textContent = '🔄 获取中...';
+      updateModelFetchStatus('正在获取模型列表...', 'info');
+
+      try {
+        const result = await window.WebChatConfig.fetchModelList({
+          apiKey,
+          apiEndpoint,
+          apiMode,
+          fetchImpl: fetch
+        });
+
+        populateModelOptions(result.models, settingsModelInput.value.trim());
+
+        if (!settingsModelInput.value.trim() && result.models[0]) {
+          settingsModelInput.value = result.models[0].id;
+          settingsModelSelect.value = result.models[0].id;
+        }
+
+        updateModelFetchStatus(
+          `已获取 ${result.models.length} 个模型，来源：${result.modelsEndpoint}`,
+          'success'
+        );
+        showStatus('success', `✅ 已获取 ${result.models.length} 个模型`);
+      } catch (error) {
+        populateModelOptions([], '');
+        updateModelFetchStatus(`获取失败：${error.message}`, 'error');
+        showStatus('error', `❌ 获取失败: ${error.message}`);
+      } finally {
+        fetchSettingsModelsBtn.disabled = false;
+        fetchSettingsModelsBtn.textContent = '📥 获取模型列表';
+      }
+    }
+
+    populateModelOptions([], config.model || 'openai/gpt-oss-120b');
+    updateEndpointPreview();
+    settingsTabButtons.forEach((button) => {
+      button.addEventListener('click', () => activateSettingsTab(button.dataset.tab));
+    });
+    activateSettingsTab('connection');
+    if (quickSettingsConnectionTest) {
+      quickSettingsConnectionTest.addEventListener('click', () => {
+        activateSettingsTab('connection');
+        modal.querySelector('#testConnectionBtn').click();
+      });
+    }
 
     // 透明度滑块事件
     const opacitySlider = modal.querySelector('#settingsOpacity');
@@ -1407,62 +1806,86 @@
         btn.style.borderColor = '#ddd';
       });
       btn.addEventListener('click', () => {
-        modal.querySelector('#settingsModel').value = btn.dataset.model;
+        settingsModelInput.value = btn.dataset.model;
+        settingsModelSelect.value = btn.dataset.model;
       });
     });
+
+    settingsModelSelect.addEventListener('change', () => {
+      if (!settingsModelSelect.value) {
+        return;
+      }
+      settingsModelInput.value = settingsModelSelect.value;
+    });
+
+    settingsModelInput.addEventListener('input', () => {
+      const currentValue = settingsModelInput.value.trim();
+      const matchedModel = fetchedModels.find((item) => item.id === currentValue);
+      settingsModelSelect.value = matchedModel ? matchedModel.id : '';
+    });
+
+    settingsApiMode.addEventListener('change', updateEndpointPreview);
+    settingsEndpointInput.addEventListener('input', updateEndpointPreview);
+    fetchSettingsModelsBtn.addEventListener('click', loadModels);
 
     // 提示词模板选择事件
     const templateSelect = modal.querySelector('#settingsSummaryTemplate');
     const summaryPromptTextarea = modal.querySelector('#settingsSummaryPrompt');
     const templateDesc = modal.querySelector('#templateDesc');
+    const resetSettingsSummaryBtn = modal.querySelector('#resetSettingsSummaryBtn');
+    const chatTemplateSelect = modal.querySelector('#settingsChatTemplate');
+    const chatTemplateDesc = modal.querySelector('#chatTemplateDesc');
+    const chatPromptTextarea = modal.querySelector('#settingsChatPrompt');
+    const resetSettingsChatBtn = modal.querySelector('#resetSettingsChatBtn');
     
     // 设置当前选中的模板
     const currentTemplate = config.summaryTemplate || 'default';
     templateSelect.value = currentTemplate;
-    
-    // 更新提示词和描述
-    function updatePromptFromTemplate(template) {
-      const templates = window.WebChatConfig ? window.WebChatConfig.PROMPT_TEMPLATES.summary : {};
-      
-      if (template === 'custom') {
-        templateDesc.textContent = '使用自定义提示词，可以根据需要自由编辑';
-        summaryPromptTextarea.disabled = false;
-        summaryPromptTextarea.style.opacity = '1';
-        summaryPromptTextarea.style.background = '#fff';
-      } else {
-        const templateData = templates[template];
-        if (templateData) {
-          summaryPromptTextarea.value = templateData.prompt;
-          templateDesc.textContent = templateData.description || '选择适合的总结模板';
-        }
-        summaryPromptTextarea.disabled = true;
-        summaryPromptTextarea.style.opacity = '0.6';
-        summaryPromptTextarea.style.background = '#f5f5f5';
-      }
-    }
+    const currentChatTemplate = config.chatTemplate || 'default';
+    chatTemplateSelect.value = currentChatTemplate;
     
     // 初始化提示词显示
-    updatePromptFromTemplate(currentTemplate);
+    updateSummaryPromptFromTemplate(currentTemplate);
+    updateChatPromptFromTemplate(currentChatTemplate);
     
     // 模板选择变化事件
     templateSelect.addEventListener('change', (e) => {
-      updatePromptFromTemplate(e.target.value);
+      updateSummaryPromptFromTemplate(e.target.value);
+    });
+    chatTemplateSelect.addEventListener('change', (e) => {
+      updateChatPromptFromTemplate(e.target.value);
+    });
+    resetSettingsSummaryBtn.addEventListener('click', () => {
+      templateSelect.value = 'default';
+      updateSummaryPromptFromTemplate('default');
+      showStatus('success', '✅ 已恢复默认摘要提示词');
+    });
+    resetSettingsChatBtn.addEventListener('click', () => {
+      chatTemplateSelect.value = 'default';
+      updateChatPromptFromTemplate('default');
+      showStatus('success', '✅ 已恢复默认对话提示词');
     });
 
     // 保存配置按钮
     modal.querySelector('#saveSettingsBtn').addEventListener('click', async () => {
       const selectedTemplate = modal.querySelector('#settingsSummaryTemplate').value;
       const summaryPrompt = modal.querySelector('#settingsSummaryPrompt').value.trim();
+      const selectedChatTemplate = modal.querySelector('#settingsChatTemplate').value;
       const chatPrompt = modal.querySelector('#settingsChatPrompt').value.trim();
       
       const newConfig = {
         apiKey: modal.querySelector('#settingsApiKey').value.trim(),
         model: modal.querySelector('#settingsModel').value.trim(),
-        apiEndpoint: modal.querySelector('#settingsEndpoint').value.trim(),
+        apiMode: getSelectedApiMode(),
+        apiBaseUrl: settingsEndpointInput.value.trim(),
+        apiEndpoint: getNormalizedEndpoint(),
         opacity: parseInt(modal.querySelector('#settingsOpacity').value),
         summaryTemplate: selectedTemplate,
         summaryPrompt: selectedTemplate === 'custom' ? summaryPrompt : (window.WebChatConfig?.PROMPT_TEMPLATES.summary[selectedTemplate]?.prompt || summaryPrompt),
-        chatPrompt: chatPrompt || config.chatPrompt
+        chatTemplate: selectedChatTemplate,
+        chatPrompt: selectedChatTemplate === 'custom'
+          ? (chatPrompt || config.chatPrompt)
+          : (window.WebChatConfig?.PROMPT_TEMPLATES.chat[selectedChatTemplate] || window.WebChatConfig?.DEFAULT_CONFIG.chatPrompt || chatPrompt || config.chatPrompt)
       };
 
       if (!newConfig.apiKey) {
@@ -1489,7 +1912,8 @@
     modal.querySelector('#testConnectionBtn').addEventListener('click', async () => {
       const testApiKey = modal.querySelector('#settingsApiKey').value.trim();
       const testModel = modal.querySelector('#settingsModel').value.trim();
-      const testEndpoint = modal.querySelector('#settingsEndpoint').value.trim();
+      const testApiMode = getSelectedApiMode();
+      const testEndpoint = getNormalizedEndpoint();
 
       if (!testApiKey) {
         showStatus('error', '❌ 请先输入 API Key');
@@ -1502,20 +1926,26 @@
         const response = await fetch(testEndpoint, {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${testApiKey}`,
+            ...window.WebChatConfig.buildAuthHeaders(testApiKey, testEndpoint),
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({
+          body: JSON.stringify(window.WebChatConfig.buildRequestBody({
+            apiMode: testApiMode,
             model: testModel,
             messages: [{ role: 'user', content: 'Hello' }],
-            max_tokens: 10
-          })
+            maxTokens: 10
+          }))
         });
 
         if (response.ok) {
-          showStatus('success', '✅ 连接成功！API 配置正常');
+          const data = await window.WebChatConfig.parseJsonResponse(response);
+          if (window.WebChatConfig.extractTextFromResponse(data, testApiMode)) {
+            showStatus('success', '✅ 连接成功！API 配置正常');
+          } else {
+            showStatus('error', `❌ 连接失败: ${data.error?.message || '未返回可解析文本'}`);
+          }
         } else {
-          const error = await response.json();
+          const error = await window.WebChatConfig.parseJsonResponse(response);
           showStatus('error', `❌ 连接失败: ${error.error?.message || response.statusText}`);
         }
       } catch (error) {

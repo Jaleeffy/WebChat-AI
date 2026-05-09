@@ -5,6 +5,8 @@ const DEFAULT_CONFIG = {
   // API 配置
   apiKey: 'sk-GfPVMZ42myQmeQIN1T5KaA1FbRb5HrDqhcDzRizEiL7U1RUo',
   model: 'openai/gpt-oss-120b',
+  apiMode: 'chat_completions',
+  apiBaseUrl: 'https://api.agentify.top/v1',
   apiEndpoint: 'https://api.agentify.top/v1/chat/completions',
   enableStream: true,
   
@@ -116,6 +118,389 @@ const API_ENDPOINTS = [
     description: 'DeepSeek API'
   }
 ];
+
+const API_MODES = [
+  {
+    id: 'chat_completions',
+    name: 'Chat Completions',
+    path: '/chat/completions',
+    description: '兼容绝大多数 OpenAI 格式接口'
+  },
+  {
+    id: 'responses',
+    name: 'Responses',
+    path: '/responses',
+    description: '适配 OpenAI Responses API'
+  }
+];
+
+function getApiModeConfig(apiMode) {
+  return API_MODES.find((item) => item.id === apiMode) || API_MODES[0];
+}
+
+function isAzureEndpoint(apiEndpoint) {
+  try {
+    const url = new URL(apiEndpoint || '');
+    return /\.openai\.azure\.com$/i.test(url.hostname);
+  } catch (error) {
+    return false;
+  }
+}
+
+function ensureUrlObject(input, fallbackBase = 'https://example.com') {
+  const normalizedInput = (input || '').trim();
+  if (!normalizedInput) {
+    return null;
+  }
+
+  try {
+    return new URL(normalizedInput);
+  } catch (error) {
+    try {
+      return new URL(`https://${normalizedInput}`);
+    } catch (nestedError) {
+      try {
+        return new URL(normalizedInput, fallbackBase);
+      } catch (finalError) {
+        return null;
+      }
+    }
+  }
+}
+
+function getAzureEndpointPath(apiMode, currentPath) {
+  const cleanPath = (currentPath || '').replace(/\/+$/, '');
+  if (/\/openai\/models$/i.test(cleanPath)) {
+    return '/openai/models';
+  }
+
+  if (/\/openai\/deployments\/[^/]+$/i.test(cleanPath)) {
+    return `${cleanPath}${apiMode === 'responses' ? '/responses' : '/chat/completions'}`;
+  }
+
+  if (/\/openai\/deployments\/[^/]+\/responses$/i.test(cleanPath) || /\/openai\/deployments\/[^/]+\/chat\/completions$/i.test(cleanPath)) {
+    if (apiMode === 'responses') {
+      return cleanPath.replace(/\/chat\/completions$/i, '/responses');
+    }
+    return cleanPath.replace(/\/responses$/i, '/chat/completions');
+  }
+
+  return cleanPath || '/openai/deployments/your-deployment/chat/completions';
+}
+
+function normalizeApiEndpoint(apiEndpoint, apiMode = 'chat_completions') {
+  const modeConfig = getApiModeConfig(apiMode);
+  const parsedUrl = ensureUrlObject(apiEndpoint);
+  if (!parsedUrl) {
+    return '';
+  }
+
+  const cleanPath = parsedUrl.pathname.replace(/\/+$/, '');
+
+  if (isAzureEndpoint(parsedUrl.toString())) {
+    parsedUrl.pathname = getAzureEndpointPath(modeConfig.id, cleanPath)
+      .replace(/\/responses$/i, modeConfig.id === 'responses' ? '/responses' : '/chat/completions')
+      .replace(/\/chat\/completions$/i, modeConfig.id === 'responses' ? '/responses' : '/chat/completions');
+
+    if (!/\/openai\/deployments\/[^/]+\/(chat\/completions|responses)$/i.test(parsedUrl.pathname) && !/\/openai\/models$/i.test(parsedUrl.pathname)) {
+      parsedUrl.pathname = `/openai/deployments/your-deployment${modeConfig.path}`;
+    }
+
+    if (!parsedUrl.searchParams.get('api-version')) {
+      parsedUrl.searchParams.set('api-version', '2024-02-15-preview');
+    }
+
+    return parsedUrl.toString();
+  }
+
+  if (/\/models$/i.test(cleanPath)) {
+    parsedUrl.pathname = cleanPath.replace(/\/models$/i, modeConfig.path);
+    return parsedUrl.toString();
+  }
+
+  if (/\/chat\/completions$/i.test(cleanPath) || /\/responses$/i.test(cleanPath)) {
+    parsedUrl.pathname = cleanPath
+      .replace(/\/chat\/completions$/i, modeConfig.path)
+      .replace(/\/responses$/i, modeConfig.path);
+    return parsedUrl.toString();
+  }
+
+  if (/\/v\d+$/i.test(cleanPath)) {
+    parsedUrl.pathname = `${cleanPath}${modeConfig.path}`;
+    return parsedUrl.toString();
+  }
+
+  parsedUrl.pathname = cleanPath ? `${cleanPath}${modeConfig.path}` : modeConfig.path;
+  return parsedUrl.toString();
+}
+
+function extractApiBaseUrl(apiEndpoint) {
+  const parsedUrl = ensureUrlObject(apiEndpoint);
+  if (!parsedUrl) {
+    return '';
+  }
+
+  const cleanPath = parsedUrl.pathname.replace(/\/+$/, '');
+  if (/\/openai\/deployments\/[^/]+\/(chat\/completions|responses)$/i.test(cleanPath)) {
+    parsedUrl.pathname = cleanPath.replace(/\/(chat\/completions|responses)$/i, '');
+    return parsedUrl.toString();
+  }
+
+  parsedUrl.pathname = cleanPath.replace(/\/(chat\/completions|responses|models)$/i, '') || '/';
+  return parsedUrl.toString();
+}
+
+function buildAuthHeaders(apiKey, apiEndpoint) {
+  const headers = {
+    'Accept': 'application/json'
+  };
+  const normalizedKey = (apiKey || '').trim();
+
+  if (!normalizedKey) {
+    return headers;
+  }
+
+  let isAzureEndpoint = false;
+  try {
+    const url = new URL(apiEndpoint || '');
+    isAzureEndpoint = /\.openai\.azure\.com$/i.test(url.hostname);
+  } catch (error) {
+    isAzureEndpoint = false;
+  }
+
+  if (isAzureEndpoint) {
+    headers['api-key'] = normalizedKey;
+  } else {
+    headers['Authorization'] = `Bearer ${normalizedKey}`;
+  }
+
+  return headers;
+}
+
+function deriveModelsEndpoint(apiEndpoint, apiMode = 'chat_completions') {
+  const normalizedEndpoint = normalizeApiEndpoint(apiEndpoint, apiMode);
+  if (!normalizedEndpoint) {
+    return '';
+  }
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(normalizedEndpoint);
+  } catch (error) {
+    return '';
+  }
+
+  const cleanPath = parsedUrl.pathname.replace(/\/+$/, '');
+  const replacements = [
+    {
+      pattern: /\/openai\/deployments\/[^/]+\/chat\/completions$/i,
+      value: '/openai/models'
+    },
+    {
+      pattern: /\/chat\/completions$/i,
+      value: '/models'
+    },
+    {
+      pattern: /\/responses$/i,
+      value: '/models'
+    },
+    {
+      pattern: /\/completions$/i,
+      value: '/models'
+    }
+  ];
+
+  if (/\/models$/i.test(cleanPath)) {
+    return parsedUrl.toString();
+  }
+
+  const matchedReplacement = replacements.find((item) => item.pattern.test(cleanPath));
+  if (matchedReplacement) {
+    parsedUrl.pathname = cleanPath.replace(matchedReplacement.pattern, matchedReplacement.value);
+    return parsedUrl.toString();
+  }
+
+  if (/\/v\d+$/i.test(cleanPath)) {
+    parsedUrl.pathname = `${cleanPath}/models`;
+    return parsedUrl.toString();
+  }
+
+  parsedUrl.pathname = cleanPath ? `${cleanPath}/models` : '/models';
+  return parsedUrl.toString();
+}
+
+function extractApiErrorMessage(payload, fallbackMessage) {
+  if (!payload) {
+    return fallbackMessage;
+  }
+
+  if (typeof payload === 'string') {
+    return payload || fallbackMessage;
+  }
+
+  return payload.error?.message
+    || payload.message
+    || payload.detail
+    || fallbackMessage;
+}
+
+function normalizeModelList(payload) {
+  const rawItems = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload?.models)
+      ? payload.models
+      : Array.isArray(payload)
+        ? payload
+        : [];
+
+  const seen = new Set();
+  const models = [];
+
+  rawItems.forEach((item) => {
+    const modelId = typeof item === 'string'
+      ? item
+      : item?.id || item?.name || item?.model || '';
+
+    if (!modelId || seen.has(modelId)) {
+      return;
+    }
+
+    seen.add(modelId);
+    models.push({
+      id: modelId,
+      label: typeof item === 'string'
+        ? item
+        : item?.name || item?.id || item?.model || modelId,
+      ownedBy: typeof item === 'object' && item ? (item.owned_by || item.provider || '') : ''
+    });
+  });
+
+  return models;
+}
+
+async function fetchModelList({ apiKey, apiEndpoint, apiMode = 'chat_completions', fetchImpl } = {}) {
+  const normalizedKey = (apiKey || '').trim();
+  if (!normalizedKey) {
+    throw new Error('请先输入 API Key');
+  }
+
+  const modelsEndpoint = deriveModelsEndpoint(apiEndpoint, apiMode);
+  if (!modelsEndpoint) {
+    throw new Error('请输入有效的 API 端点');
+  }
+
+  const request = typeof fetchImpl === 'function'
+    ? fetchImpl
+    : (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+
+  if (!request) {
+    throw new Error('当前环境不支持网络请求');
+  }
+
+  const response = await request(modelsEndpoint, {
+    method: 'GET',
+    headers: buildAuthHeaders(normalizedKey, modelsEndpoint),
+    cache: 'no-store'
+  });
+
+  const responseText = await response.text();
+  let payload = null;
+
+  if (responseText) {
+    try {
+      payload = JSON.parse(responseText);
+    } catch (error) {
+      payload = responseText;
+    }
+  }
+
+  if (!response.ok) {
+    throw new Error(extractApiErrorMessage(payload, `HTTP ${response.status}`));
+  }
+
+  const models = normalizeModelList(payload);
+  if (!models.length) {
+    throw new Error('接口已返回成功，但未解析到模型列表');
+  }
+
+  return {
+    modelsEndpoint,
+    models,
+    payload
+  };
+}
+
+function buildRequestBody({ apiMode = 'chat_completions', model, messages, temperature = 0.7, stream = false, maxTokens } = {}) {
+  const normalizedMessages = Array.isArray(messages) ? messages : [];
+  const mode = getApiModeConfig(apiMode).id;
+
+  if (mode === 'responses') {
+    const body = {
+      model,
+      input: normalizedMessages,
+      stream
+    };
+
+    if (typeof maxTokens === 'number') {
+      body.max_output_tokens = maxTokens;
+    }
+
+    return body;
+  }
+
+  const body = {
+    model,
+    messages: normalizedMessages,
+    temperature,
+    stream
+  };
+
+  if (typeof maxTokens === 'number') {
+    body.max_tokens = maxTokens;
+  }
+
+  return body;
+}
+
+async function parseJsonResponse(response) {
+  const responseText = await response.text();
+  if (!responseText) {
+    return {};
+  }
+
+  try {
+    return JSON.parse(responseText);
+  } catch (error) {
+    return { raw: responseText };
+  }
+}
+
+function extractTextFromResponse(payload, apiMode = 'chat_completions') {
+  const mode = getApiModeConfig(apiMode).id;
+  if (mode === 'responses') {
+    if (typeof payload?.output_text === 'string' && payload.output_text) {
+      return payload.output_text;
+    }
+
+    if (Array.isArray(payload?.output)) {
+      const textParts = [];
+      payload.output.forEach((item) => {
+        if (Array.isArray(item?.content)) {
+          item.content.forEach((contentItem) => {
+            if (typeof contentItem?.text === 'string') {
+              textParts.push(contentItem.text);
+            }
+          });
+        }
+      });
+      return textParts.join('');
+    }
+
+    return '';
+  }
+
+  return payload?.choices?.[0]?.message?.content || '';
+}
 
 // 提示词模板
 const PROMPT_TEMPLATES = {
@@ -290,6 +675,16 @@ if (typeof module !== 'undefined' && module.exports) {
     DEFAULT_CONFIG,
     MODEL_PRESETS,
     API_ENDPOINTS,
+    API_MODES,
+    getApiModeConfig,
+    extractApiBaseUrl,
+    normalizeApiEndpoint,
+    buildAuthHeaders,
+    buildRequestBody,
+    deriveModelsEndpoint,
+    extractTextFromResponse,
+    fetchModelList,
+    parseJsonResponse,
     PROMPT_TEMPLATES,
     UI_CONFIG
   };
@@ -299,6 +694,16 @@ if (typeof module !== 'undefined' && module.exports) {
     DEFAULT_CONFIG,
     MODEL_PRESETS,
     API_ENDPOINTS,
+    API_MODES,
+    getApiModeConfig,
+    extractApiBaseUrl,
+    normalizeApiEndpoint,
+    buildAuthHeaders,
+    buildRequestBody,
+    deriveModelsEndpoint,
+    extractTextFromResponse,
+    fetchModelList,
+    parseJsonResponse,
     PROMPT_TEMPLATES,
     UI_CONFIG
   };

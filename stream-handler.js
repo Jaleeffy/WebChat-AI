@@ -12,15 +12,16 @@ class StreamHandler {
       const response = await fetch(config.apiEndpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${config.apiKey}`,
+          ...window.WebChatConfig.buildAuthHeaders(config.apiKey, config.apiEndpoint),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
+        body: JSON.stringify(window.WebChatConfig.buildRequestBody({
+          apiMode: config.apiMode,
           model: config.model,
-          messages: messages,
+          messages,
           temperature: 0.7,
           stream: true
-        }),
+        })),
         signal: this.abortController.signal
       });
 
@@ -49,7 +50,9 @@ class StreamHandler {
           if (trimmed.startsWith('data: ')) {
             try {
               const json = JSON.parse(trimmed.slice(6));
-              const content = json.choices?.[0]?.delta?.content;
+              const content = config.apiMode === 'responses'
+                ? (json.type === 'response.output_text.delta' ? json.delta || '' : '')
+                : (json.choices?.[0]?.delta?.content || '');
               
               if (content) {
                 fullContent += content;

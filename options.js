@@ -3,8 +3,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const form = document.getElementById('configForm');
   const apiKeyInput = document.getElementById('apiKey');
   const modelInput = document.getElementById('model');
+  const modelListSelect = document.getElementById('modelListSelect');
+  const modelSuggestions = document.getElementById('modelSuggestions');
+  const fetchModelsBtn = document.getElementById('fetchModelsBtn');
+  const modelFetchStatus = document.getElementById('modelFetchStatus');
+  const apiModeInput = document.getElementById('apiMode');
   const endpointInput = document.getElementById('endpoint');
+  const endpointPreview = document.getElementById('endpointPreview');
+  const summaryTemplateInput = document.getElementById('summaryTemplate');
+  const summaryTemplateDesc = document.getElementById('summaryTemplateDesc');
   const summaryPromptInput = document.getElementById('summaryPrompt');
+  const chatTemplateInput = document.getElementById('chatTemplate');
+  const chatTemplateDesc = document.getElementById('chatTemplateDesc');
   const chatPromptInput = document.getElementById('chatPrompt');
   const opacityInput = document.getElementById('opacity');
   const opacityValue = document.getElementById('opacityValue');
@@ -15,11 +25,186 @@ document.addEventListener('DOMContentLoaded', () => {
   const resetChatBtn = document.getElementById('resetChatBtn');
   const clearCacheBtn = document.getElementById('clearCacheBtn');
   const cacheStatus = document.getElementById('cacheStatus');
+  const quickConnectionTestBtn = document.getElementById('quickConnectionTest');
+  const tabButtons = Array.from(document.querySelectorAll('.tab-button'));
+  const tabPanels = Array.from(document.querySelectorAll('.tab-panel'));
 
   // 从配置文件获取默认值
   const config = window.WebChatConfig;
   const DEFAULT_SUMMARY_PROMPT = config.DEFAULT_CONFIG.summaryPrompt;
   const DEFAULT_CHAT_PROMPT = config.DEFAULT_CONFIG.chatPrompt;
+  let fetchedModels = [];
+
+  function activateTab(tabName) {
+    tabButtons.forEach((button) => {
+      button.classList.toggle('active', button.dataset.tab === tabName);
+    });
+
+    tabPanels.forEach((panel) => {
+      panel.classList.toggle('active', panel.dataset.panel === tabName);
+    });
+  }
+
+  function getSelectedApiMode() {
+    return apiModeInput.value || config.DEFAULT_CONFIG.apiMode || 'chat_completions';
+  }
+
+  function getNormalizedEndpoint() {
+    return config.normalizeApiEndpoint(
+      endpointInput.value.trim() || config.DEFAULT_CONFIG.apiEndpoint,
+      getSelectedApiMode()
+    );
+  }
+
+  function updateEndpointPreview() {
+    const normalizedEndpoint = getNormalizedEndpoint();
+    endpointPreview.textContent = `实际请求地址：${normalizedEndpoint || '-'}`;
+  }
+
+  function updateModelFetchStatus(message, tone = 'neutral') {
+    modelFetchStatus.textContent = message;
+    if (tone === 'success') {
+      modelFetchStatus.style.color = '#28a745';
+    } else if (tone === 'error') {
+      modelFetchStatus.style.color = '#dc3545';
+    } else if (tone === 'info') {
+      modelFetchStatus.style.color = '#ff9966';
+    } else {
+      modelFetchStatus.style.color = '#999';
+    }
+  }
+
+  function updateSummaryPromptFromTemplate(template) {
+    const templates = config.PROMPT_TEMPLATES?.summary || {};
+
+    if (template === 'custom') {
+      summaryTemplateDesc.textContent = '使用自定义摘要提示词，可自由编辑文本内容。';
+      summaryPromptInput.disabled = false;
+      summaryPromptInput.style.opacity = '1';
+      summaryPromptInput.style.background = '#fff';
+      return;
+    }
+
+    if (template === 'default') {
+      summaryPromptInput.value = DEFAULT_SUMMARY_PROMPT;
+      summaryTemplateDesc.textContent = '使用默认摘要提示词，适合通用网页内容总结。';
+    } else if (templates[template]) {
+      summaryPromptInput.value = templates[template].prompt;
+      summaryTemplateDesc.textContent = templates[template].description || '选择适合的摘要模板。';
+    }
+
+    summaryPromptInput.disabled = true;
+    summaryPromptInput.style.opacity = '0.72';
+    summaryPromptInput.style.background = '#f6f1eb';
+  }
+
+  function updateChatPromptFromTemplate(template) {
+    const templates = config.PROMPT_TEMPLATES?.chat || {};
+    const descriptions = {
+      default: '默认助手风格，适合大多数网页问答场景。',
+      technical: '偏专业、强调实现细节和最佳实践。',
+      tutor: '偏教学，适合学习型和解释型场景。',
+      translator: '偏翻译和外文理解辅助。',
+      analyst: '偏结构化分析，适合信息拆解和论证梳理。',
+      custom: '使用自定义对话提示词，可自由编辑。'
+    };
+
+    if (template === 'custom') {
+      chatTemplateDesc.textContent = descriptions.custom;
+      chatPromptInput.disabled = false;
+      chatPromptInput.style.opacity = '1';
+      chatPromptInput.style.background = '#fff';
+      return;
+    }
+
+    if (template === 'default') {
+      chatPromptInput.value = DEFAULT_CHAT_PROMPT;
+    } else if (templates[template]) {
+      chatPromptInput.value = templates[template];
+    }
+
+    chatTemplateDesc.textContent = descriptions[template] || descriptions.default;
+    chatPromptInput.disabled = true;
+    chatPromptInput.style.opacity = '0.72';
+    chatPromptInput.style.background = '#f6f1eb';
+  }
+
+  function populateModelOptions(models, selectedModel) {
+    fetchedModels = Array.isArray(models) ? models : [];
+
+    modelSuggestions.innerHTML = '';
+    modelListSelect.innerHTML = '';
+
+    const placeholderOption = document.createElement('option');
+    placeholderOption.value = '';
+    placeholderOption.textContent = fetchedModels.length
+      ? '请选择一个模型'
+      : '获取后可从这里直接选择模型';
+    modelListSelect.appendChild(placeholderOption);
+
+    fetchedModels.forEach((item) => {
+      const datalistOption = document.createElement('option');
+      datalistOption.value = item.id;
+      modelSuggestions.appendChild(datalistOption);
+
+      const selectOption = document.createElement('option');
+      selectOption.value = item.id;
+      selectOption.textContent = item.ownedBy
+        ? `${item.label} (${item.ownedBy})`
+        : item.label;
+      modelListSelect.appendChild(selectOption);
+    });
+
+    modelListSelect.disabled = fetchedModels.length === 0;
+
+    const matchedModel = fetchedModels.find((item) => item.id === selectedModel);
+    modelListSelect.value = matchedModel ? matchedModel.id : '';
+  }
+
+  async function loadModels() {
+    const apiKey = apiKeyInput.value.trim();
+    const apiMode = getSelectedApiMode();
+    const apiEndpoint = getNormalizedEndpoint();
+
+    if (!apiKey) {
+      updateModelFetchStatus('请先输入 API Key', 'error');
+      showStatus('❌ 请先输入 API Key', false);
+      return;
+    }
+
+    fetchModelsBtn.disabled = true;
+    fetchModelsBtn.textContent = '🔄 获取中...';
+    updateModelFetchStatus('正在获取模型列表...', 'info');
+
+    try {
+      const result = await config.fetchModelList({
+        apiKey,
+        apiEndpoint,
+        apiMode,
+        fetchImpl: fetch
+      });
+
+      populateModelOptions(result.models, modelInput.value.trim());
+
+      if (!modelInput.value.trim() && result.models[0]) {
+        modelInput.value = result.models[0].id;
+        modelListSelect.value = result.models[0].id;
+      }
+
+      updateModelFetchStatus(
+        `已获取 ${result.models.length} 个模型，来源：${result.modelsEndpoint}`,
+        'success'
+      );
+      showStatus(`✅ 已获取 ${result.models.length} 个模型`, true);
+    } catch (error) {
+      populateModelOptions([], '');
+      updateModelFetchStatus(`获取失败：${error.message}`, 'error');
+      showStatus(`❌ 获取失败: ${error.message}`, false);
+    } finally {
+      fetchModelsBtn.disabled = false;
+      fetchModelsBtn.textContent = '📥 获取模型列表';
+    }
+  }
 
   // 加载已保存的配置
   chrome.storage.sync.get(['ai_cfg'], (result) => {
@@ -27,24 +212,41 @@ document.addEventListener('DOMContentLoaded', () => {
       const cfg = result.ai_cfg;
       apiKeyInput.value = cfg.apiKey || config.DEFAULT_CONFIG.apiKey;
       modelInput.value = cfg.model || config.DEFAULT_CONFIG.model;
-      endpointInput.value = cfg.apiEndpoint || config.DEFAULT_CONFIG.apiEndpoint;
+      apiModeInput.value = cfg.apiMode || config.DEFAULT_CONFIG.apiMode || 'chat_completions';
+      endpointInput.value = cfg.apiBaseUrl
+        || config.extractApiBaseUrl(cfg.apiEndpoint)
+        || config.DEFAULT_CONFIG.apiBaseUrl
+        || config.DEFAULT_CONFIG.apiEndpoint;
+      summaryTemplateInput.value = cfg.summaryTemplate || 'default';
       summaryPromptInput.value = cfg.summaryPrompt || DEFAULT_SUMMARY_PROMPT;
+      chatTemplateInput.value = cfg.chatTemplate || 'default';
       chatPromptInput.value = cfg.chatPrompt || DEFAULT_CHAT_PROMPT;
       opacityInput.value = cfg.opacity || config.DEFAULT_CONFIG.opacity;
       opacityValue.textContent = (cfg.opacity || config.DEFAULT_CONFIG.opacity) + '%';
       enableStreamInput.checked = typeof cfg.enableStream === 'boolean'
         ? cfg.enableStream
         : config.DEFAULT_CONFIG.enableStream;
+      updateSummaryPromptFromTemplate(summaryTemplateInput.value);
+      updateChatPromptFromTemplate(chatTemplateInput.value);
+      updateEndpointPreview();
+      populateModelOptions([], cfg.model || config.DEFAULT_CONFIG.model);
     } else {
       // 首次使用，设置默认值
       apiKeyInput.value = config.DEFAULT_CONFIG.apiKey;
       modelInput.value = config.DEFAULT_CONFIG.model;
-      endpointInput.value = config.DEFAULT_CONFIG.apiEndpoint;
+      apiModeInput.value = config.DEFAULT_CONFIG.apiMode || 'chat_completions';
+      endpointInput.value = config.DEFAULT_CONFIG.apiBaseUrl || config.extractApiBaseUrl(config.DEFAULT_CONFIG.apiEndpoint);
+      summaryTemplateInput.value = 'default';
       summaryPromptInput.value = DEFAULT_SUMMARY_PROMPT;
+      chatTemplateInput.value = 'default';
       chatPromptInput.value = DEFAULT_CHAT_PROMPT;
       opacityInput.value = config.DEFAULT_CONFIG.opacity;
       opacityValue.textContent = config.DEFAULT_CONFIG.opacity + '%';
       enableStreamInput.checked = config.DEFAULT_CONFIG.enableStream;
+      updateSummaryPromptFromTemplate('default');
+      updateChatPromptFromTemplate('default');
+      updateEndpointPreview();
+      populateModelOptions([], config.DEFAULT_CONFIG.model);
     }
   });
 
@@ -53,11 +255,30 @@ document.addEventListener('DOMContentLoaded', () => {
     opacityValue.textContent = opacityInput.value + '%';
   });
 
-  // 模型预设按钮
-  document.querySelectorAll('.preset-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      modelInput.value = btn.dataset.model;
-    });
+  modelListSelect.addEventListener('change', () => {
+    if (!modelListSelect.value) {
+      return;
+    }
+    modelInput.value = modelListSelect.value;
+  });
+
+  modelInput.addEventListener('input', () => {
+    const currentValue = modelInput.value.trim();
+    const matchedModel = fetchedModels.find((item) => item.id === currentValue);
+    modelListSelect.value = matchedModel ? matchedModel.id : '';
+  });
+
+  apiModeInput.addEventListener('change', updateEndpointPreview);
+  endpointInput.addEventListener('input', updateEndpointPreview);
+  summaryTemplateInput.addEventListener('change', (e) => {
+    updateSummaryPromptFromTemplate(e.target.value);
+  });
+  chatTemplateInput.addEventListener('change', (e) => {
+    updateChatPromptFromTemplate(e.target.value);
+  });
+  fetchModelsBtn.addEventListener('click', loadModels);
+  tabButtons.forEach((button) => {
+    button.addEventListener('click', () => activateTab(button.dataset.tab));
   });
 
   // 显示状态消息
@@ -73,12 +294,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 恢复默认提示词
   resetSummaryBtn.addEventListener('click', () => {
-    summaryPromptInput.value = DEFAULT_SUMMARY_PROMPT;
+    summaryTemplateInput.value = 'default';
+    updateSummaryPromptFromTemplate('default');
     showStatus('✅ 已恢复默认摘要提示词', true);
   });
 
   resetChatBtn.addEventListener('click', () => {
-    chatPromptInput.value = DEFAULT_CHAT_PROMPT;
+    chatTemplateInput.value = 'default';
+    updateChatPromptFromTemplate('default');
     showStatus('✅ 已恢复默认对话提示词', true);
   });
 
@@ -149,9 +372,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const cfg = {
       ...currentCfg,
       apiKey: apiKeyInput.value.trim(),
+      apiMode: getSelectedApiMode(),
       model: modelInput.value.trim() || config.DEFAULT_CONFIG.model,
-      apiEndpoint: endpointInput.value.trim() || config.DEFAULT_CONFIG.apiEndpoint,
+      apiBaseUrl: endpointInput.value.trim() || config.DEFAULT_CONFIG.apiEndpoint,
+      apiEndpoint: getNormalizedEndpoint() || config.DEFAULT_CONFIG.apiEndpoint,
+      summaryTemplate: summaryTemplateInput.value,
       summaryPrompt: summaryPromptInput.value.trim() || DEFAULT_SUMMARY_PROMPT,
+      chatTemplate: chatTemplateInput.value,
       chatPrompt: chatPromptInput.value.trim() || DEFAULT_CHAT_PROMPT,
       opacity: parseInt(opacityInput.value) || config.DEFAULT_CONFIG.opacity,
       enableStream: enableStreamInput.checked
@@ -172,7 +399,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const config = window.WebChatConfig;
     const apiKey = apiKeyInput.value.trim();
     const model = modelInput.value.trim() || config.DEFAULT_CONFIG.model;
-    const endpoint = endpointInput.value.trim() || config.DEFAULT_CONFIG.apiEndpoint;
+    const apiMode = getSelectedApiMode();
+    const endpoint = getNormalizedEndpoint() || config.DEFAULT_CONFIG.apiEndpoint;
 
     if (!apiKey) {
       showStatus('❌ 请先输入 API Key', false);
@@ -186,21 +414,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${apiKey}`,
+          ...config.buildAuthHeaders(apiKey, endpoint),
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          model: model,
+        body: JSON.stringify(config.buildRequestBody({
+          apiMode,
+          model,
           messages: [
             { role: 'user', content: 'Hello' }
           ],
-          max_tokens: 10
-        })
+          maxTokens: 10
+        }))
       });
 
-      const data = await response.json();
+      const data = await config.parseJsonResponse(response);
 
-      if (response.ok && data.choices) {
+      if (response.ok && config.extractTextFromResponse(data, apiMode)) {
         showStatus('✅ 连接成功！API 配置正常', true);
       } else {
         showStatus(`❌ 连接失败: ${data.error?.message || '未知错误'}`, false);
@@ -212,4 +441,11 @@ document.addEventListener('DOMContentLoaded', () => {
       testBtn.textContent = '🧪 测试连接';
     }
   });
+
+  if (quickConnectionTestBtn) {
+    quickConnectionTestBtn.addEventListener('click', () => {
+      activateTab('connection');
+      testBtn.click();
+    });
+  }
 });
